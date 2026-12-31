@@ -34,10 +34,11 @@ No ESLint, Prettier, or other lint/format tools are configured. Follow existing 
 - **Daemon mode** (`--daemon`) — always-on OTLP receiver, collects all traces.
 - **Normal mode** — per-session with optional ACP proxy for live CLI tracing.
 - **Web UI** is a single vanilla JS file at `web/index.html` with Socket.io client. No build step for frontend.
-- **OTLP receiver** (`src/otlpReceiver.ts`) — parses OpenTelemetry spans from Copilot. Extracts `github.copilot.git.repository` for auto project detection.
+- **OTLP receiver** (`src/otlpReceiver.ts`) — parses OpenTelemetry spans from Copilot on `/v1/traces`. Extracts `github.copilot.git.repository` for auto project detection.
 - **OpenCode hook receiver** (`src/openCodeHooks.ts` → `src/openCodeSession.ts`) — `POST /opencode/hook` receives lifecycle events (`session.created`, `message.updated`, `tool.execute.before/after`, `session.idle`, `session.error`) from the OpenCode plugin at `assets/opencode-plugin/copilot-tracer.js`. OpenCode has no OTLP export, so this hook is the single source of truth for a turn's lifecycle, content, and usage — unlike the OTLP path there's no separate enrichment step. Idempotency key: `(session_id, message_id)` for turns, `(message_id, tool_call_id)` for tool calls. Turns with no completion signal for 30 min are auto-closed as errored. The endpoint must always return `204` so it never blocks an OpenCode session.
 - **Claude Code hooks** (`src/claudeHooks.ts` → `src/claudeSession.ts`) — `POST /claude/hook` receives Claude's turn/tool lifecycle. Hooks own the lifecycle, OTLP enriches it with tokens/model/cost, joined on `prompt_id` = OTLP `prompt.id`. Falls back to OTLP-only when hooks aren't configured. The endpoint must always return `204` so it never blocks a Claude session.
-- **Credit calculation** lives in `src/proxy.ts` with model-specific rate tables (Copilot), and `src/openCodePricing.ts` (OpenCode's provider-agnostic model table; unknown models fall back to zero cost).
+- **Codex CLI ingestion** (`src/otlpReceiver.ts`) — OpenAI Codex CLI's `codex-otel` exporter posts OTLP **logs** (not spans) to the same `/v1/logs` route as Claude; `processCodexLogs`/`processCodexLogRecord` handle `codex.conversation_starts`/`codex.user_prompt`/`codex.tool_decision`/`codex.turn_cost`/`codex.sse_event`, reusing the same Project/Session/TraceEntry model (ids namespaced `codex:...`). Cost is computed via `src/codexPricing.ts`. `--setup` detects Codex CLI and patches `~/.codex/config.toml`'s `[otel]` block (see `codexConfigPath`/`patchCodexConfig` in `src/setup.ts`).
+- **Credit calculation** lives in `src/proxy.ts` with model-specific rate tables (Copilot), `src/openCodePricing.ts` (OpenCode's provider-agnostic model table; unknown models fall back to zero cost), and `src/codexPricing.ts` (Codex CLI).
 - **Data model**: `Project → Session → Trace` hierarchy. Projects auto-created from repo URL.
 - **Work items** (`src/workItemExtraction.ts`, `src/workItemService.ts`) — traces are grouped by ticket reference. Extraction is pure and deterministic; `upsertTrace` fires a single registered listener (`setTracePersistedListener`) so every ingestion path is covered without patching each call site. `installWorkItemExtraction()` runs once in `startWebServer`.
 
@@ -46,7 +47,7 @@ No ESLint, Prettier, or other lint/format tools are configured. Follow existing 
 | Flag | Description |
 |------|-------------|
 | `--daemon` | Run as background daemon (always-on OTLP receiver) |
-| `--setup` | Auto-detect copilot CLI + VS Code + OpenCode, patch env vars / install OpenCode plugin |
+| `--setup` | Auto-detect copilot CLI + VS Code + OpenCode + Codex CLI, patch env vars / configs / install OpenCode plugin |
 | `--setup --daemon` | First-time setup + start daemon in one command |
 | `--project-path <path>` | Project source path (normal mode) |
 | `--port <port>` | Web UI port (default: 4747) |
