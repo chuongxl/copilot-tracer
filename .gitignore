@@ -5,3 +5,7 @@ node_modules
 graft/
 .worktrees/
 .speckit/review-*/
+
+artifacts/
+
+.playwright-mcp/

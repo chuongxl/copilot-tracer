@@ -13,9 +13,11 @@
 
 - `npx tsc --noEmit` — type-check only (no output). Run before publishing.
 
-## No test suite
+## Verification scripts
 
-There is no test framework or test script. Manual testing only:
+There is no test framework. Verification runs through plain Node scripts:
+- `npm run test:work-items` runs work-item extraction and persistence checks against a throwaway DB
+- `npm run verify:work-items` boots a real daemon on a free port, feeds it OTLP spans, and exercises the work-item HTTP API
 - `node test-claude-hooks.mjs` runs end-to-end Claude hook + OTLP checks against a throwaway DB
 - `node test-seed.mjs` seeds 4 sample traces to SQLite
 - Then `npm run dev -- --daemon --port 4747`
@@ -37,6 +39,7 @@ No ESLint, Prettier, or other lint/format tools are configured. Follow existing 
 - **Codex CLI ingestion** (`src/otlpReceiver.ts`) — OpenAI Codex CLI's `codex-otel` exporter posts OTLP **logs** (not spans) to the same `/v1/logs` route as Claude; `processCodexLogs`/`processCodexLogRecord` handle `codex.conversation_starts`/`codex.user_prompt`/`codex.tool_decision`/`codex.turn_cost`/`codex.sse_event`, reusing the same Project/Session/TraceEntry model (ids namespaced `codex:...`). Cost is computed via `src/codexPricing.ts`. `--setup` detects Codex CLI and patches `~/.codex/config.toml`'s `[otel]` block (see `codexConfigPath`/`patchCodexConfig` in `src/setup.ts`).
 - **Credit calculation** lives in `src/proxy.ts` with model-specific rate tables.
 - **Data model**: `Project → Session → Trace` hierarchy. Projects auto-created from repo URL.
+- **Work items** (`src/workItemExtraction.ts`, `src/workItemService.ts`) — traces are grouped by ticket reference. Extraction is pure and deterministic; `upsertTrace` fires a single registered listener (`setTracePersistedListener`) so every ingestion path is covered without patching each call site. `installWorkItemExtraction()` runs once in `startWebServer`.
 
 ## Key CLI Flags
 
